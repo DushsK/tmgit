@@ -57,10 +57,18 @@ def _commit_current(message: str):
     return _execute(["git", "commit", "-am", message])
 
 
+def _pull_current(repo_path: str):
+    current_branch = _find_current(repo_path)
+    if not current_branch:
+        err_console.print("[yellow]Cannot sync the current branch with a detached HEAD.[/yellow]")
+        raise ExecutionError
+    return _execute(["git", "pull", "origin", current_branch], work_dir=repo_path)
+
+
 def sync_current():
-    _check_if_git(str(Path.cwd()))
-    current_branch = _find_current()
-    return _execute(["git", "pull", "origin", current_branch])
+    repo_path = str(Path.cwd())
+    _check_if_git(repo_path)
+    return _pull_current(repo_path)
 
 
 def sync_repo(repo_path: str, current: bool = False):
@@ -78,7 +86,7 @@ def sync_repo(repo_path: str, current: bool = False):
             )
             result = _execute(["git", "pull", "origin", main_branch], work_dir=repo_path)
         else:
-            result = _execute(["git", "pull", "origin", "HEAD"], work_dir=repo_path)
+            result = _pull_current(repo_path)
         if result.returncode != 0:
             raise ExecutionError(result.stderr)
         else:
