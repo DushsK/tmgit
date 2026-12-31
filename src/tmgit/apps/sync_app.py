@@ -13,7 +13,6 @@ app: Typer = Typer(no_args_is_help=True)
 
 
 # TODO:
-# - build progress bar
 # - move git operations to its own app, extract generic functions, keep private ones
 @app.command(help=HELP_SYNC_WS)
 def ws(name: str):
@@ -28,7 +27,15 @@ def ws(name: str):
         # Remove the directory itself and usual empty string at the end
         repo_list.remove(ws_location)
         repo_list.remove("")
-        for repo_path in repo_list:
+        if not repo_list:
+            err_console.print("No directories to sync.")
+        for index, repo_path in enumerate(repo_list, start=1):
+            err_console.print(
+                f"Checking directory {index}/{len(repo_list)}: {Path(repo_path).name}",
+                markup=False,
+                highlight=False,
+                soft_wrap=True,
+            )
             try:
                 sync_repo(repo_path)
             except IsNotDirectory:

@@ -3,6 +3,7 @@
 
 ## Unreleased
 
+- `tmgit sync ws` now shows the current directory and total count on stderr, including directories that are skipped.
 - `tmgit sync current` now pulls the checked-out branch from origin and skips detached HEADs.
 - `tmgit send -m` now explains how to push existing commits when there are no tracked changes, including when only untracked files are present.
 
