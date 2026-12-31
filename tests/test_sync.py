@@ -1,4 +1,5 @@
 import io
+import sys
 import subprocess
 import tempfile
 import unittest
@@ -51,7 +52,7 @@ class WorkspaceProgressTests(unittest.TestCase):
                 attempts.append(name)
                 self.assertIn(f"{len(attempts) - 1}/3", output.getvalue())
                 self.assertTrue(output.getvalue().rstrip().split("\n")[-1].endswith(name))
-                self.assertTrue(output.getvalue().endswith("\n"))
+                self.assertFalse(output.getvalue().endswith("\n"))
                 print(f"Trying: {name}")
                 if len(attempts) == 1:
                     raise sync_app.IsNotGitRepository()
@@ -62,6 +63,11 @@ class WorkspaceProgressTests(unittest.TestCase):
                     patch.object(sync_app, "sync_repo", side_effect=attempt):
                 sync_app.ws("demo")
             self.assertCountEqual(attempts, ["first", "two words", "last"])
+            # Treat carriage returns as rewrites of the current terminal row.
+            rows = [line.split("\r")[-1].removeprefix("\033[2K") for line in output.getvalue().split("\n")]
+            self.assertEqual(sum("Checking 3 directories" in row for row in rows), 1)
+            for name in attempts:
+                self.assertIn(f"Trying: {name}", rows)
             self.assertIn("3/3", output.getvalue())
             self.assertNotIn("Checking directory", output.getvalue())
             self.assertIn("not a git repository", output.getvalue())
@@ -93,6 +99,15 @@ class WorkspaceProgressTests(unittest.TestCase):
             self.assertIn("not a directory", output.getvalue())
             for name in attempts:
                 self.assertIn(f"Trying: {name}", output.getvalue())
+
+    def test_terminal_logs_preserve_stream_order(self):
+        terminal = TerminalOutput()
+        with redirect_stdout(terminal), redirect_stderr(terminal):
+            with sync_app._workspace_logs():
+                self.assertTrue(sys.stdout.isatty())
+                print("git error", file=sys.stderr)
+                print("skipping")
+        self.assertTrue(terminal.getvalue().endswith("git error\nskipping\n"))
 
     def test_empty_workspace(self):
         with tempfile.TemporaryDirectory() as root, redirect_stderr(io.StringIO()) as output:
