@@ -2,7 +2,7 @@ import io
 import subprocess
 import tempfile
 import unittest
-from contextlib import redirect_stderr
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
@@ -33,17 +33,26 @@ class SyncTests(unittest.TestCase):
             execute.assert_not_called()
 
 
+class TerminalOutput(io.StringIO):
+    def isatty(self):
+        return True
+
+
 class WorkspaceProgressTests(unittest.TestCase):
     def test_progress_precedes_each_attempt_including_skips(self):
-        with tempfile.TemporaryDirectory() as root, redirect_stderr(io.StringIO()) as output:
+        output = TerminalOutput()
+        with tempfile.TemporaryDirectory() as root, redirect_stderr(output), redirect_stdout(output):
             for name in ("first", "two words", "last"):
                 (Path(root) / name).mkdir()
             attempts = []
 
             def attempt(path):
-                attempts.append(Path(path).name)
-                expected = f"Checking directory {len(attempts)}/3: {attempts[-1]}"
-                self.assertIn(expected, output.getvalue())
+                name = Path(path).name
+                attempts.append(name)
+                self.assertIn(f"{len(attempts) - 1}/3", output.getvalue())
+                self.assertTrue(output.getvalue().rstrip().split("\n")[-1].endswith(name))
+                self.assertTrue(output.getvalue().endswith("\n"))
+                print(f"Trying: {name}")
                 if len(attempts) == 1:
                     raise sync_app.IsNotGitRepository()
                 if len(attempts) == 2:
@@ -53,7 +62,37 @@ class WorkspaceProgressTests(unittest.TestCase):
                     patch.object(sync_app, "sync_repo", side_effect=attempt):
                 sync_app.ws("demo")
             self.assertCountEqual(attempts, ["first", "two words", "last"])
-            self.assertEqual(output.getvalue().count("Checking directory"), 3)
+            self.assertIn("3/3", output.getvalue())
+            self.assertNotIn("Checking directory", output.getvalue())
+            self.assertIn("not a git repository", output.getvalue())
+            self.assertIn("not a directory", output.getvalue())
+
+    def test_redirected_progress_preserves_stdout_and_counts_skips(self):
+        with tempfile.TemporaryDirectory() as root, redirect_stderr(io.StringIO()) as error, redirect_stdout(io.StringIO()) as output:
+            for name in ("first", "two words", "last"):
+                (Path(root) / name).mkdir()
+            attempts = []
+
+            def attempt(path):
+                attempts.append(Path(path).name)
+                print(f"Trying: {attempts[-1]}")
+                if len(attempts) == 1:
+                    raise sync_app.IsNotGitRepository()
+                if len(attempts) == 2:
+                    raise sync_app.IsNotDirectory()
+
+            with patch.object(sync_app, "load_config", return_value={"demo": root}), \
+                    patch.object(sync_app, "sync_repo", side_effect=attempt):
+                sync_app.ws("demo")
+            self.assertCountEqual(attempts, ["first", "two words", "last"])
+            self.assertIn("Checking 3 directories", error.getvalue())
+            self.assertEqual(error.getvalue().count("Checking 3 directories"), 1)
+            self.assertNotIn("\r", error.getvalue())
+            self.assertNotIn("Checking", output.getvalue())
+            self.assertIn("not a git repository", output.getvalue())
+            self.assertIn("not a directory", output.getvalue())
+            for name in attempts:
+                self.assertIn(f"Trying: {name}", output.getvalue())
 
     def test_empty_workspace(self):
         with tempfile.TemporaryDirectory() as root, redirect_stderr(io.StringIO()) as output:
@@ -62,3 +101,4 @@ class WorkspaceProgressTests(unittest.TestCase):
                 sync_app.ws("demo")
             sync.assert_not_called()
             self.assertIn("No directories to sync.", output.getvalue())
+            self.assertNotIn("Checking", output.getvalue())

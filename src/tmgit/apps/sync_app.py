@@ -1,7 +1,8 @@
 import subprocess
+import sys
 
 from pathlib import Path
-from typer import Typer
+from typer import Typer, echo, progressbar
 from rich import print
 
 from tmgit.apps.config import load_config
@@ -29,25 +30,33 @@ def ws(name: str):
         repo_list.remove("")
         if not repo_list:
             err_console.print("No directories to sync.")
-        for index, repo_path in enumerate(repo_list, start=1):
-            err_console.print(
-                f"Checking directory {index}/{len(repo_list)}: {Path(repo_path).name}",
-                markup=False,
-                highlight=False,
-                soft_wrap=True,
-            )
-            try:
-                sync_repo(repo_path)
-            except IsNotDirectory:
-                print(
-                    f"[yellow]WARNING[/yellow]: path {repo_path} is not a directory."
-                )
-                print(f"INFO: Ignoring {repo_path}")
-            except IsNotGitRepository:
-                print(
-                    f"[yellow]WARNING[/yellow]: path {repo_path} is not a git repository."
-                )
-                print(f"INFO: Ignoring {repo_path}")
+            return
+        count = len(repo_list)
+        noun = "directory" if count == 1 else "directories"
+        with progressbar(
+            repo_list,
+            label=f"Checking {count} {noun}",
+            show_pos=True,
+            item_show_func=lambda path: Path(path).name if path is not None else None,
+            file=sys.stderr,
+        ) as directories:
+            for repo_path in directories:
+                # The progress line has no newline on a terminal. Keep the
+                # existing sync messages on their own lines, not on the bar.
+                if sys.stderr.isatty():
+                    echo(file=sys.stderr)
+                try:
+                    sync_repo(repo_path)
+                except IsNotDirectory:
+                    print(
+                        f"[yellow]WARNING[/yellow]: path {repo_path} is not a directory."
+                    )
+                    print(f"INFO: Ignoring {repo_path}")
+                except IsNotGitRepository:
+                    print(
+                        f"[yellow]WARNING[/yellow]: path {repo_path} is not a git repository."
+                    )
+                    print(f"INFO: Ignoring {repo_path}")
         return
     err_console.print("ERROR: name doesn't exist")
     exit(1)
